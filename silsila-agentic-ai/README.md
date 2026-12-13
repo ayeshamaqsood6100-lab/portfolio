@@ -19,7 +19,4 @@ Silsila reads a business development inbox, works out where each conversation st
 
 ## Files
 - `Silsila_Project_Report.pdf`: full report with method, results and business impact
-- `Silsila_Presentation.pdf`: final presentation
-- `Roshni_Solar_Case_Study.pdf`: the fictional company used for testing
-- `Silsila_Knowledge_Base.pdf`: company facts and tone guide used by the agent
 - `workflow/`: n8n workflow files with credentials removed (add your own Gmail, Sheets and Groq credentials and Sheet ID to run)
