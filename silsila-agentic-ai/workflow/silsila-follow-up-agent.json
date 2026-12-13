@@ -1,0 +1,1312 @@
+{
+  "name": "Silsila - Outreach Follow-up Agent",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -96
+      ],
+      "id": "silsila-run-now",
+      "name": "Run now"
+    },
+    {
+      "parameters": {
+        "path": "silsila-update",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        304
+      ],
+      "id": "silsila-update-now-button",
+      "name": "Update now button",
+      "webhookId": "silsila-update"
+    },
+    {
+      "parameters": {
+        "respondWith": "redirect",
+        "redirectURL": "https://mail.google.com/mail/?authuser=your.demo.inbox@gmail.com#drafts",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        304
+      ],
+      "id": "silsila-go-to-gmail-drafts",
+      "name": "Go to Gmail Drafts"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "nudge_after_days",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "s2",
+              "name": "demo_days_offset",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "s3",
+              "name": "reprocess_all",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "s4",
+              "name": "gmail_search",
+              "value": "newer_than:30d",
+              "type": "string"
+            },
+            {
+              "id": "s5",
+              "name": "delay_between_ai_calls_ms",
+              "value": 15000,
+              "type": "number"
+            },
+            {
+              "id": "s6",
+              "name": "my_email",
+              "value": "your.demo.inbox@gmail.com",
+              "type": "string"
+            },
+            {
+              "id": "s7",
+              "name": "max_threads_per_run",
+              "value": 8,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        0
+      ],
+      "id": "silsila-settings",
+      "name": "Settings"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "silsila_tracker"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "silsila-load-tracker",
+      "name": "Load tracker",
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "tone_guide"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        0
+      ],
+      "id": "silsila-load-tone-guide",
+      "name": "Load tone guide",
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "company_facts"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        0
+      ],
+      "id": "silsila-load-company-facts",
+      "name": "Load company facts",
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "limit": 250,
+        "simple": false,
+        "filters": {
+          "includeSpamTrash": true,
+          "q": "={{ $('Settings').first().json.gmail_search }}"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "silsila-read-gmail",
+      "name": "Read Gmail",
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Groups Gmail messages into conversations and keeps only new / changed ones.\nconst S = $('Settings').first().json;\nconst offsetDays = Number(S.demo_days_offset || 0);\nconst now = new Date(Date.now() + offsetDays * 86400000);\nconst TZ = 'Asia/Karachi';\nconst ymd = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);\nconst stamp = d => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);\nconst today = ymd(now);\nconst todayLabel = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);\n\nconst tracker = {};\nfor (const r of $('Load tracker').all()) if (r.json && r.json.thread_id) tracker[r.json.thread_id] = r.json;\n\nconst systemSender = /(no-?reply|mailer-daemon|@google\\.com|accounts\\.google|googlecommunityteam)/i;\nfunction clean(t) {\n  t = String(t || '').replace(/\\r/g, '');\n  const cuts = [/\\n[ \\t>]*On [^\\n]{0,200}(\\n[^\\n]{0,200})?wrote:/, /\\n-{2,}\\s*Original Message\\s*-{2,}/i, /\\n_{5,}/, /\\nFrom: [^\\n]+\\n(Sent|Date): /];\n  for (const c of cuts) { const m = t.match(c); if (m) t = t.slice(0, m.index); }\n  t = t.split('\\n').filter(l => !l.trim().startsWith('>')).join('\\n');\n  return t.replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 1500);\n}\nconst isMine = m => (m.labelIds || []).includes('SENT');\n\nconst threads = {};\nfor (const it of $input.all()) {\n  const m = it.json;\n  if (!m || !m.threadId) continue;\n  const labels = m.labelIds || [];\n  if (labels.includes('DRAFT') || labels.includes('TRASH')) continue; // spam is kept on purpose: new inboxes often spam real emails\n  (threads[m.threadId] = threads[m.threadId] || []).push(m);\n}\n\nconst out = [];\nfor (const [tid, msgs] of Object.entries(threads)) {\n  msgs.sort((a, b) => new Date(a.date) - new Date(b.date));\n  const ext = msgs.filter(m => !isMine(m));\n  if (ext.length && ext.length === msgs.length && ext.every(m => systemSender.test(((m.from && m.from.text) || '') + ' ' + ((((m.from || {}).value || [])[0] || {}).address || '')))) continue; // Google welcome mail etc.\n\n  // Everyone on the thread (From / To / CC), so drafts can reply-all correctly.\n  const addrs = f => ((m => (m && m.value) || [])(f)).filter(a => a && a.address).map(a => ({ name: a.name || '', address: String(a.address).toLowerCase() }));\n  const myAddrs = new Set();\n  for (const m of msgs) if (isMine(m)) addrs(m.from).forEach(a => myAddrs.add(a.address));\n  myAddrs.add(String(S.my_email || '').toLowerCase());\n  const people = {};\n  for (const m of msgs) for (const a of [...addrs(m.from), ...addrs(m.to), ...addrs(m.cc)]) {\n    if (!myAddrs.has(a.address) && !systemSender.test(a.address)) people[a.address] = people[a.address] || a.name;\n  }\n\n  const lines = msgs.map(m => {\n    const f = (m.from && m.from.value && m.from.value[0]) || {};\n    const who = isMine(m) ? 'AYESHA (me)' : `${f.name || f.address || 'Unknown'} <${f.address || ''}>`;\n    const fmt = l => addrs(l).map(a => (myAddrs.has(a.address) ? 'AYESHA (me)' : `${a.name || ''} <${a.address}>`.trim())).join(', ');\n    const cc = fmt(m.cc);\n    return `[${stamp(new Date(m.date))}] FROM: ${who}\\nTO: ${fmt(m.to)}${cc ? '\\nCC: ' + cc : ''}\\n${clean(m.text)}`;\n  });\n  const last = msgs[msgs.length - 1];\n  // reply-all list = everyone on the latest message except me\n  const replyAll = [...new Set([...addrs(last.from), ...addrs(last.to), ...addrs(last.cc)].map(a => a.address))]\n    .filter(a => !myAddrs.has(a) && !systemSender.test(a));\n  const lastExt = [...msgs].reverse().find(m => !isMine(m));\n  const counterpart = lastExt\n    ? (((lastExt.from || {}).value || [])[0] || {}).address || ''\n    : (((last.to || {}).value || [])[0] || {}).address || '';\n  const days = (now - new Date(last.date)) / 86400000;\n  const subject = String(msgs[0].subject || '(no subject)').replace(/^((re|fwd?|fw)\\s*:\\s*)+/i, '').trim();\n\n  const row = tracker[tid];\n  const changed = !row || row.last_message_id !== last.id;\n  const waitingTooLong = !!row && row.next_owner === 'them' && !String(row.draft || '').startsWith('Saved')\n    && (days >= Number(S.nudge_after_days || 3) || (row.due_date && row.due_date < today));\n  const forceAll = S.reprocess_all === true || String(S.reprocess_all) === 'true';\n  if (!(forceAll || changed || waitingTooLong)) continue;\n\n  out.push({ json: {\n    thread_id: tid, subject, counterpart_email: String(counterpart).toLowerCase(),\n    participants: Object.entries(people).map(([a, n]) => (n ? `${n} <${a}>` : a)).join('; '),\n    participant_emails: Object.keys(people), reply_all: replyAll,\n    old_draft_id: ((row && String(row.draft || '').match(/#(\\S+)\\s*$/)) || [])[1] || '',\n    last_message_id: last.id, last_message_at: new Date(last.date).toISOString(),\n    last_from: isMine(last) ? 'me' : 'them', days_since_last: Math.round(days * 10) / 10,\n    message_count: msgs.length, today, today_label: todayLabel,\n    transcript: lines.join('\\n\\n---\\n\\n'),\n  } });\n}\n// Cap per run (newest first) so a run always finishes before the next scheduled one starts.\nconst cap = Number(S.max_threads_per_run || 8);\nout.sort((a, b) => b.json.last_message_at.localeCompare(a.json.last_message_at));\nreturn out.slice(0, cap);\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "silsila-build-conversations",
+      "name": "Build conversations"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ \"Subject: \" + $json.subject + \"\\nToday: \" + $json.today_label + \"\\n\\nThread (oldest first):\\n\" + $json.transcript }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are the CLASSIFIER agent of Silsila, the outreach follow-up assistant for Ayesha Maqsood, BD Associate at Roshni Solar (Pvt.) Ltd., a rooftop solar company in Karachi.\nMessages marked \"AYESHA (me)\" are Ayesha's. People may write from personal Gmail addresses: trust the signature (name, role, company) over the email address.\n\nDecide two things about the thread:\ncontact_type:\n- cold = Ayesha wrote first to someone with no prior relationship, and there is no real reply yet (an automatic out-of-office does not count as a reply).\n- warm = there is an existing relationship: met at an event, introduced by someone, an earlier meeting/call, an existing supplier, donor or client.\n- inbound = the other side contacted Roshni Solar first (a request for quotation, an invitation, a tender notice, a question).\n- internal = someone from Roshni Solar itself (for example her manager).\nstage:\n- first contact = no meeting held or scheduled yet and no proposal or quote sent.\n- meeting set = a meeting, call or site visit is scheduled, being rescheduled, or has just happened and the proposal is not sent yet.\n- proposal sent = Roshni Solar has sent a proposal or quotation and is waiting for a decision.\n- negotiating = price, discount, payment terms or a supplier's price offer are being discussed.\n- closed = the deal is won, lost or finished and nothing is left to do.\n- internal = use only for internal threads.\n- info = a pure notice that needs no action.\n\nReturn ONLY valid JSON, no other text:\n{\"contact_type\": \"cold|warm|inbound|internal\", \"stage\": \"first contact|meeting set|proposal sent|negotiating|closed|internal|info\", \"reason\": \"one short sentence\"}"
+            }
+          ]
+        },
+        "batching": {
+          "batchSize": 2,
+          "delayBetweenBatches": "={{ $('Settings').first().json.delay_between_ai_calls_ms }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        1568,
+        0
+      ],
+      "id": "silsila-agent-1-classifier",
+      "name": "Agent 1 - Classifier",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (Silsila) ----\nfunction parseJSON(t) {\n  if (t == null) return null;\n  if (typeof t === 'object') return t;\n  let s = String(t).trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();\n  const a = s.indexOf('{'), b = s.lastIndexOf('}');\n  if (a < 0 || b < a) return null;\n  try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { return null; }\n}\nfunction norm(s) {\n  return String(s || '').toLowerCase()\n    .replace(/[‘’]/g, \"'\").replace(/[“”]/g, '\"').replace(/[–—‑]/g, '-')\n    .replace(/[^a-z0-9@.%$:/' -]+/g, ' ').replace(/\\s+/g, ' ').trim();\n}\n// Reflection check: is this quote really in the thread?\nfunction quoteFound(q, transcript) {\n  const nq = norm(q).replace(/^[\"'.\\s]+|[\"'.\\s]+$/g, '');\n  if (nq.length < 8) return false;\n  const nt = norm(transcript);\n  if (nt.includes(nq)) return true;\n  const w = nq.split(' ').filter(x => x.length > 2);\n  if (w.length < 3) return false;\n  const hit = w.filter(x => nt.includes(x)).length;\n  return hit / w.length >= 0.9 && nt.includes(nq.split(' ').slice(0, 3).join(' '));\n}\nfunction checkSummary(s, transcript) {\n  const p = [];\n  if (!s) return ['The answer was not valid JSON.'];\n  if (!['me', 'them', 'nobody'].includes(s.next_owner)) p.push('next_owner must be \"me\", \"them\" or \"nobody\".');\n  if (s.due_date && !/^\\d{4}-\\d{2}-\\d{2}$/.test(s.due_date)) p.push('due_date must be YYYY-MM-DD or empty.');\n  if (s.next_owner !== 'nobody') {\n    if (!s.evidence) p.push('evidence is missing.');\n    else if (!quoteFound(s.evidence, transcript)) p.push('evidence is not an exact quote from the thread: \"' + s.evidence + '\"');\n  }\n  for (const c of (Array.isArray(s.commitments) ? s.commitments : [])) {\n    if (!c || !c.quote || !quoteFound(c.quote, transcript)) p.push('commitment \"' + ((c && c.what) || '') + '\" has no exact quote from the thread.');\n  }\n  return p;\n}\n\n\n// Joins the Classifier agent's answer back onto each conversation.\nconst base = $('Build conversations').all();\nconst TYPES = ['cold', 'warm', 'inbound', 'internal'];\nconst STAGES = ['first contact', 'meeting set', 'proposal sent', 'negotiating', 'closed', 'internal', 'info'];\nreturn $input.all().map((it, i) => {\n  const c = parseJSON(it.json.text) || {};\n  const ct = String(c.contact_type || '').toLowerCase().trim();\n  const st = String(c.stage || '').toLowerCase().trim();\n  return { json: {\n    ...base[i].json,\n    contact_type: TYPES.includes(ct) ? ct : 'unclear',\n    stage: STAGES.includes(st) ? st : 'unclear',\n    classify_reason: c.reason || (it.json.error ? 'Classifier error: ' + it.json.error : ''),\n    ai_error: !!it.json.error,\n  } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1824,
+        0
+      ],
+      "id": "silsila-read-classification",
+      "name": "Read classification"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ \"Contact type: \" + $json.contact_type + \"\\nStage: \" + $json.stage + \"\\nSubject: \" + $json.subject + \"\\nParticipants (not Ayesha): \" + $json.participants + \"\\n\\nThread (oldest first):\\n\" + $json.transcript }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You are the ANALYST agent of Silsila, the outreach follow-up assistant for Ayesha Maqsood, BD Associate at Roshni Solar (Pvt.) Ltd., Karachi. Today is {{ $json.today_label }}.\nRead the email thread and work out exactly where it stands. Messages marked \"AYESHA (me)\" are Ayesha's; everyone else is \"them\". Trust signatures over email addresses.\n\nRules:\n1. next_owner = who must act next.\n   - \"me\" if Ayesha must reply, answer a question, send something, or do something she promised.\n   - \"them\" if Ayesha is waiting for them (they promised something, or Ayesha asked and they have not answered).\n   - \"nobody\" if the deal is closed, the email is only information, or nothing is pending.\n2. If the LAST message is from them and contains a question, request or instruction for Ayesha, next_owner is \"me\".\n3. An automatic out-of-office reply is not a real answer. If it names another person to contact, next_owner is \"me\" and the next action is to write to that person.\n4. due_date = the deadline for the next action as YYYY-MM-DD, if a date or weekday is stated or promised. Resolve weekdays against the date of the message that mentions them. The year is 2026 unless stated. Use \"\" if there is no deadline.\n5. email_needed = true if Ayesha's next step is to send an email (reply, send a document, schedule, confirm). false otherwise.\n6. QUOTES: \"evidence\" and every commitment \"quote\" MUST be copied word-for-word from the thread (5 to 25 words). Never paraphrase inside a quote. Never invent facts, dates or numbers.\n7. Keep \"next_action\" to one short instruction of at most 12 words. Keep \"notes\" to at most 20 words, or \"\".\n10. contact_name, contact_title and company come from the person's EMAIL SIGNATURE or the way they introduce themselves (for example \"Mariam Siddiqui, Programme Manager, Green Growth Fund\"). NEVER use the Gmail display name in the From line when the signature gives a different name; the display name may belong to someone else's account. contact_title = their designation or job title, \"\" if not stated. company = their organisation from the signature or email domain, \"\" if unknown.\n11. Calendar invitations, newsletters, announcements and FYI notices need no email: next_owner \"nobody\" (or \"me\" with email_needed false if Ayesha must only accept an invite or fill a form).\n8. reply_to = the email address (from the Participants list) of the person Ayesha's next email is really for - normally the client, partner, supplier or official who owes or is owed the next step. A colleague who is only copied or who just chased Ayesha internally is NOT the reply_to when an outside contact is the real recipient. \"contact_name\" and \"company\" also describe that person.\n9. learned_facts = general facts about Roshni Solar's own offer or policy that AYESHA (me) stated in HER OWN messages (for example a price per kW, a timeline, a document list, a warranty term). Only facts written by Ayesha, never by the other side. Each needs an exact \"quote\" from her message. Use [] if none.\n\nReturn ONLY valid JSON, no other text:\n{\"learned_facts\": [{\"topic\": \"short topic\", \"fact\": \"the fact in one sentence\", \"quote\": \"exact words from Ayesha's message\"}], \"reply_to\": \"email address\", \"contact_name\": \"\", \"contact_title\": \"\", \"company\": \"\", \"last_exchange\": \"one sentence\", \"commitments\": [{\"who\": \"me|them\", \"what\": \"\", \"due\": \"YYYY-MM-DD or empty\", \"quote\": \"exact words from the thread\"}], \"next_owner\": \"me|them|nobody\", \"next_action\": \"\", \"due_date\": \"\", \"email_needed\": true, \"evidence\": \"exact words from the thread that prove the next action\", \"notes\": \"important facts such as expiring prices, deadlines or a new contact person; empty if none\"}"
+            }
+          ]
+        },
+        "batching": {
+          "batchSize": 2,
+          "delayBetweenBatches": "={{ $('Settings').first().json.delay_between_ai_calls_ms }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        2048,
+        0
+      ],
+      "id": "silsila-agent-2-analyst",
+      "name": "Agent 2 - Analyst",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (Silsila) ----\nfunction parseJSON(t) {\n  if (t == null) return null;\n  if (typeof t === 'object') return t;\n  let s = String(t).trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();\n  const a = s.indexOf('{'), b = s.lastIndexOf('}');\n  if (a < 0 || b < a) return null;\n  try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { return null; }\n}\nfunction norm(s) {\n  return String(s || '').toLowerCase()\n    .replace(/[‘’]/g, \"'\").replace(/[“”]/g, '\"').replace(/[–—‑]/g, '-')\n    .replace(/[^a-z0-9@.%$:/' -]+/g, ' ').replace(/\\s+/g, ' ').trim();\n}\n// Reflection check: is this quote really in the thread?\nfunction quoteFound(q, transcript) {\n  const nq = norm(q).replace(/^[\"'.\\s]+|[\"'.\\s]+$/g, '');\n  if (nq.length < 8) return false;\n  const nt = norm(transcript);\n  if (nt.includes(nq)) return true;\n  const w = nq.split(' ').filter(x => x.length > 2);\n  if (w.length < 3) return false;\n  const hit = w.filter(x => nt.includes(x)).length;\n  return hit / w.length >= 0.9 && nt.includes(nq.split(' ').slice(0, 3).join(' '));\n}\nfunction checkSummary(s, transcript) {\n  const p = [];\n  if (!s) return ['The answer was not valid JSON.'];\n  if (!['me', 'them', 'nobody'].includes(s.next_owner)) p.push('next_owner must be \"me\", \"them\" or \"nobody\".');\n  if (s.due_date && !/^\\d{4}-\\d{2}-\\d{2}$/.test(s.due_date)) p.push('due_date must be YYYY-MM-DD or empty.');\n  if (s.next_owner !== 'nobody') {\n    if (!s.evidence) p.push('evidence is missing.');\n    else if (!quoteFound(s.evidence, transcript)) p.push('evidence is not an exact quote from the thread: \"' + s.evidence + '\"');\n  }\n  for (const c of (Array.isArray(s.commitments) ? s.commitments : [])) {\n    if (!c || !c.quote || !quoteFound(c.quote, transcript)) p.push('commitment \"' + ((c && c.what) || '') + '\" has no exact quote from the thread.');\n  }\n  return p;\n}\n\nconst ANALYST_SYSTEM = \"You are the ANALYST agent of Silsila, the outreach follow-up assistant for Ayesha Maqsood, BD Associate at Roshni Solar (Pvt.) Ltd., Karachi. Today is {{TODAY}}.\\nRead the email thread and work out exactly where it stands. Messages marked \\\"AYESHA (me)\\\" are Ayesha's; everyone else is \\\"them\\\". Trust signatures over email addresses.\\n\\nRules:\\n1. next_owner = who must act next.\\n   - \\\"me\\\" if Ayesha must reply, answer a question, send something, or do something she promised.\\n   - \\\"them\\\" if Ayesha is waiting for them (they promised something, or Ayesha asked and they have not answered).\\n   - \\\"nobody\\\" if the deal is closed, the email is only information, or nothing is pending.\\n2. If the LAST message is from them and contains a question, request or instruction for Ayesha, next_owner is \\\"me\\\".\\n3. An automatic out-of-office reply is not a real answer. If it names another person to contact, next_owner is \\\"me\\\" and the next action is to write to that person.\\n4. due_date = the deadline for the next action as YYYY-MM-DD, if a date or weekday is stated or promised. Resolve weekdays against the date of the message that mentions them. The year is 2026 unless stated. Use \\\"\\\" if there is no deadline.\\n5. email_needed = true if Ayesha's next step is to send an email (reply, send a document, schedule, confirm). false otherwise.\\n6. QUOTES: \\\"evidence\\\" and every commitment \\\"quote\\\" MUST be copied word-for-word from the thread (5 to 25 words). Never paraphrase inside a quote. Never invent facts, dates or numbers.\\n7. Keep \\\"next_action\\\" to one short instruction of at most 12 words. Keep \\\"notes\\\" to at most 20 words, or \\\"\\\".\\n10. contact_name, contact_title and company come from the person's EMAIL SIGNATURE or the way they introduce themselves (for example \\\"Mariam Siddiqui, Programme Manager, Green Growth Fund\\\"). NEVER use the Gmail display name in the From line when the signature gives a different name; the display name may belong to someone else's account. contact_title = their designation or job title, \\\"\\\" if not stated. company = their organisation from the signature or email domain, \\\"\\\" if unknown.\\n11. Calendar invitations, newsletters, announcements and FYI notices need no email: next_owner \\\"nobody\\\" (or \\\"me\\\" with email_needed false if Ayesha must only accept an invite or fill a form).\\n8. reply_to = the email address (from the Participants list) of the person Ayesha's next email is really for - normally the client, partner, supplier or official who owes or is owed the next step. A colleague who is only copied or who just chased Ayesha internally is NOT the reply_to when an outside contact is the real recipient. \\\"contact_name\\\" and \\\"company\\\" also describe that person.\\n9. learned_facts = general facts about Roshni Solar's own offer or policy that AYESHA (me) stated in HER OWN messages (for example a price per kW, a timeline, a document list, a warranty term). Only facts written by Ayesha, never by the other side. Each needs an exact \\\"quote\\\" from her message. Use [] if none.\\n\\nReturn ONLY valid JSON, no other text:\\n{\\\"learned_facts\\\": [{\\\"topic\\\": \\\"short topic\\\", \\\"fact\\\": \\\"the fact in one sentence\\\", \\\"quote\\\": \\\"exact words from Ayesha's message\\\"}], \\\"reply_to\\\": \\\"email address\\\", \\\"contact_name\\\": \\\"\\\", \\\"contact_title\\\": \\\"\\\", \\\"company\\\": \\\"\\\", \\\"last_exchange\\\": \\\"one sentence\\\", \\\"commitments\\\": [{\\\"who\\\": \\\"me|them\\\", \\\"what\\\": \\\"\\\", \\\"due\\\": \\\"YYYY-MM-DD or empty\\\", \\\"quote\\\": \\\"exact words from the thread\\\"}], \\\"next_owner\\\": \\\"me|them|nobody\\\", \\\"next_action\\\": \\\"\\\", \\\"due_date\\\": \\\"\\\", \\\"email_needed\\\": true, \\\"evidence\\\": \\\"exact words from the thread that prove the next action\\\", \\\"notes\\\": \\\"important facts such as expiring prices, deadlines or a new contact person; empty if none\\\"}\";\n// REFLECTION: checks the Analyst's answer against the thread itself.\n// Every next action and commitment must be backed by an exact quote from the emails.\nconst base = $('Read classification').all();\nreturn $input.all().map((it, i) => {\n  const b = base[i].json;\n  const s = parseJSON(it.json.text);\n  const problems = checkSummary(s, b.transcript);\n  const passed = problems.length === 0;\n  return { json: {\n    ...b, summary: s || {}, check_passed: passed, problems, ai_error: b.ai_error || !!it.json.error,\n    retry_system: passed ? 'Reply with the single word OK.' : (ANALYST_SYSTEM.replace('{{TODAY}}', b.today_label)\n      + '\\n\\nIMPORTANT: Your previous answer failed these checks:\\n- ' + problems.join('\\n- ')\n      + '\\nFix them. Copy every quote character-for-character from the thread.'),\n    retry_prompt: passed ? 'OK' : ('Previous answer:\\n' + String(it.json.text || '').slice(0, 2000)\n      + '\\n\\nContact type: ' + b.contact_type + '\\nStage: ' + b.stage + '\\nSubject: ' + b.subject + '\\nParticipants (not Ayesha): ' + b.participants\n      + '\\n\\nThread (oldest first):\\n' + b.transcript),\n  } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2304,
+        0
+      ],
+      "id": "silsila-checker",
+      "name": "Checker"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.retry_prompt }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "={{ $json.retry_system }}"
+            }
+          ]
+        },
+        "batching": {
+          "batchSize": 2,
+          "delayBetweenBatches": "={{ $('Settings').first().json.delay_between_ai_calls_ms }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        2528,
+        0
+      ],
+      "id": "silsila-agent-2-analyst-retry",
+      "name": "Agent 2 - Analyst retry",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (Silsila) ----\nfunction parseJSON(t) {\n  if (t == null) return null;\n  if (typeof t === 'object') return t;\n  let s = String(t).trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();\n  const a = s.indexOf('{'), b = s.lastIndexOf('}');\n  if (a < 0 || b < a) return null;\n  try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { return null; }\n}\nfunction norm(s) {\n  return String(s || '').toLowerCase()\n    .replace(/[‘’]/g, \"'\").replace(/[“”]/g, '\"').replace(/[–—‑]/g, '-')\n    .replace(/[^a-z0-9@.%$:/' -]+/g, ' ').replace(/\\s+/g, ' ').trim();\n}\n// Reflection check: is this quote really in the thread?\nfunction quoteFound(q, transcript) {\n  const nq = norm(q).replace(/^[\"'.\\s]+|[\"'.\\s]+$/g, '');\n  if (nq.length < 8) return false;\n  const nt = norm(transcript);\n  if (nt.includes(nq)) return true;\n  const w = nq.split(' ').filter(x => x.length > 2);\n  if (w.length < 3) return false;\n  const hit = w.filter(x => nt.includes(x)).length;\n  return hit / w.length >= 0.9 && nt.includes(nq.split(' ').slice(0, 3).join(' '));\n}\nfunction checkSummary(s, transcript) {\n  const p = [];\n  if (!s) return ['The answer was not valid JSON.'];\n  if (!['me', 'them', 'nobody'].includes(s.next_owner)) p.push('next_owner must be \"me\", \"them\" or \"nobody\".');\n  if (s.due_date && !/^\\d{4}-\\d{2}-\\d{2}$/.test(s.due_date)) p.push('due_date must be YYYY-MM-DD or empty.');\n  if (s.next_owner !== 'nobody') {\n    if (!s.evidence) p.push('evidence is missing.');\n    else if (!quoteFound(s.evidence, transcript)) p.push('evidence is not an exact quote from the thread: \"' + s.evidence + '\"');\n  }\n  for (const c of (Array.isArray(s.commitments) ? s.commitments : [])) {\n    if (!c || !c.quote || !quoteFound(c.quote, transcript)) p.push('commitment \"' + ((c && c.what) || '') + '\" has no exact quote from the thread.');\n  }\n  return p;\n}\n\n\n// Uses the re-checked answer, decides status + whether a draft is needed,\n// and RETRIEVES the matching example email from the tone guide.\nconst S = $('Settings').first().json;\nconst base = $('Checker').all();\nconst tone = $('Load tone guide').all().map(x => x.json).filter(x => x && x.example);\nconst facts = $('Load company facts').all().map(x => x.json).filter(x => x && x.fact);\nconst nudgeDays = Number(S.nudge_after_days || 3);\n\nreturn $input.all().map((it, i) => {\n  const b = { ...base[i].json };\n  if (!b.check_passed && it.json.error) b.ai_error = true;\n  let s = b.summary;\n  let check = 'Passed';\n  if (!b.check_passed) {\n    const s2 = parseJSON(it.json.text);\n    const p2 = checkSummary(s2, b.transcript);\n    if (s2 && p2.length === 0) { s = s2; check = 'Passed after retry'; }\n    else { if (s2) s = s2; check = 'Needs human check: ' + (p2.length ? p2 : b.problems).join(' | ').slice(0, 300); }\n  }\n  s = s || {};\n  const owner = ['me', 'them', 'nobody'].includes(s.next_owner) ? s.next_owner : 'me';\n  const due = /^\\d{4}-\\d{2}-\\d{2}$/.test(s.due_date || '') ? s.due_date : '';\n  const overdue = !!due && due < b.today;\n\n  let status, draftType = 'none';\n  if (owner === 'nobody') status = 'No action needed';\n  else if (owner === 'me') {\n    status = overdue ? `YOU OWE - OVERDUE (was due ${due})` : due ? `You owe - due ${due}` : 'You owe - reply/action';\n    if (s.email_needed !== false) draftType = 'reply';\n  } else {\n    const late = overdue || b.days_since_last >= nudgeDays;\n    status = late ? `Waiting on them - OVERDUE${due ? ' (promised ' + due + ')' : ''}` : `Waiting on them${due ? ' (promised by ' + due + ')' : ''}`;\n    if (late) draftType = 'nudge';\n  }\n  if (check.startsWith('Needs')) status = 'CHECK: ' + status;\n\n  const formal = /(\\bsb\\.|dear madam|government|department|authority|ministry|energy cell)/i.test(b.transcript);\n  const cands = tone.filter(t => t.draft_type === draftType);\n  const pick = (formal && cands.find(t => t.stage === 'government'))\n    || cands.find(t => t.stage === b.stage)\n    || cands[0] || { example: '', example_id: '' };\n\n  // RETRIEVAL from the company facts table: score each fact by keyword hits in this conversation.\n  const hay = norm([b.subject, s.next_action, s.notes, b.transcript.slice(-2500)].join(' '));\n  // Whole-word match (so \"ot\" does not match \"not\"); top 5 so every topic the client asked about is covered.\n  const hasWord = k => new RegExp('(^|[^a-z0-9])' + k.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '($|[^a-z0-9])').test(hay);\n  const scored = facts.map(f => ({ f, score: String(f.keywords || f.topic || '').split(',').map(k => norm(k)).filter(k => k && hasWord(k)).length }))\n    .filter(x => x.score > 0).sort((a, b2) => b2.score - a.score).slice(0, 5).map(x => x.f);\n  const factsText = scored.length ? scored.map(f => `[${f.fact_id}] ${f.topic}: ${f.fact}`).join('\\n') : '(no matching company facts - use [placeholders])';\n\n  return { json: { ...b, summary: s, next_owner: owner, due_date: due, check_result: check, status,\n    draft_type: draftType, tone_example: pick.example || '', tone_example_id: pick.example_id || '',\n    facts_text: factsText, facts_used: scored.map(f => f.fact_id).join(', ') } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2784,
+        0
+      ],
+      "id": "silsila-final-decision",
+      "name": "Final decision"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.draft_type === \"none\" ? \"SKIP\" : \"Subject: \" + $json.subject + \"\\n\\nThread (oldest first):\\n\" + $json.transcript }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You are the WRITER agent of Silsila. You write ONE short email for Ayesha Maqsood (BD Associate, Roshni Solar (Pvt.) Ltd., Karachi) to send as a reply inside this thread.\n\nType of email: {{ $json.draft_type }}\n- reply = move Ayesha's next action forward: answer their question, send what she promised (use a placeholder such as [attach proposal] for files), confirm or schedule.\n- nudge = a polite, short follow-up asking them for the pending item. Never sound annoyed.\nWhat needs to happen: {{ $json.summary.next_action }}\nImportant notes: {{ $json.summary.notes }}\n\nMatch the tone, structure and length of this example from our tone guide (do not copy its facts):\n\"\"\"\n{{ $json.tone_example }}\n\"\"\"\n\nCompany facts retrieved from Roshni Solar's facts table (you MAY use these, word for word in meaning):\n{{ $json.facts_text }}\n\nRules:\n- NEVER invent content. Use only facts that appear in the thread or in the company facts above. You do NOT know anything else about Roshni Solar's prices, document lists, technical specifications, timelines or policies. Whenever the email needs any of these and they are not in the thread or the company facts, put a short placeholder in square brackets for Ayesha to fill in, e.g. [attach net-metering document checklist], [revised price], [attach proposal], [proposed time]. Do not write lists of documents, specs or numbers yourself.\n- Greeting: address the person the way the thread addresses them. Use \"Sb.\" only for men and only if the thread already uses it for them. For women use \"Dear Ms. <surname>\" or their first name if the thread uses first names. For government officials keep the formal style of the thread.\n- Never mention an attachment, document or link unless you write it as a [placeholder].\n- When the client asks about several things (for example warranty AND payment), answer each one, using the exact figures from the company facts. If a figure is not in the company facts, use a [placeholder]. Never guess a number.\n- Make it easy to read, using your judgement:\n  - short paragraphs of 1 to 3 sentences, with a blank line between them\n  - put key figures, dates and decisions in **double asterisks** (bold), at most 4 per email\n  - when giving 3 or more items (documents, warranty parts, payment stages, steps), use one line per item starting with \"- \"\n- 60 to 160 words.\n- Do NOT write a sign-off or signature; it is added automatically. End with the last sentence of the email.\n- Return ONLY the email body. No subject line, no JSON, no explanations.\n- If the type is \"none\", reply with the single word SKIP."
+            }
+          ]
+        },
+        "batching": {
+          "batchSize": 2,
+          "delayBetweenBatches": "={{ $('Settings').first().json.delay_between_ai_calls_ms }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        3008,
+        0
+      ],
+      "id": "silsila-agent-3-writer",
+      "name": "Agent 3 - Writer",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (Silsila) ----\nfunction parseJSON(t) {\n  if (t == null) return null;\n  if (typeof t === 'object') return t;\n  let s = String(t).trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();\n  const a = s.indexOf('{'), b = s.lastIndexOf('}');\n  if (a < 0 || b < a) return null;\n  try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { return null; }\n}\nfunction norm(s) {\n  return String(s || '').toLowerCase()\n    .replace(/[‘’]/g, \"'\").replace(/[“”]/g, '\"').replace(/[–—‑]/g, '-')\n    .replace(/[^a-z0-9@.%$:/' -]+/g, ' ').replace(/\\s+/g, ' ').trim();\n}\n// Reflection check: is this quote really in the thread?\nfunction quoteFound(q, transcript) {\n  const nq = norm(q).replace(/^[\"'.\\s]+|[\"'.\\s]+$/g, '');\n  if (nq.length < 8) return false;\n  const nt = norm(transcript);\n  if (nt.includes(nq)) return true;\n  const w = nq.split(' ').filter(x => x.length > 2);\n  if (w.length < 3) return false;\n  const hit = w.filter(x => nt.includes(x)).length;\n  return hit / w.length >= 0.9 && nt.includes(nq.split(' ').slice(0, 3).join(' '));\n}\nfunction checkSummary(s, transcript) {\n  const p = [];\n  if (!s) return ['The answer was not valid JSON.'];\n  if (!['me', 'them', 'nobody'].includes(s.next_owner)) p.push('next_owner must be \"me\", \"them\" or \"nobody\".');\n  if (s.due_date && !/^\\d{4}-\\d{2}-\\d{2}$/.test(s.due_date)) p.push('due_date must be YYYY-MM-DD or empty.');\n  if (s.next_owner !== 'nobody') {\n    if (!s.evidence) p.push('evidence is missing.');\n    else if (!quoteFound(s.evidence, transcript)) p.push('evidence is not an exact quote from the thread: \"' + s.evidence + '\"');\n  }\n  for (const c of (Array.isArray(s.commitments) ? s.commitments : [])) {\n    if (!c || !c.quote || !quoteFound(c.quote, transcript)) p.push('commitment \"' + ((c && c.what) || '') + '\" has no exact quote from the thread.');\n  }\n  return p;\n}\n\n\n// Builds the tracker row, the Gmail draft, a number check on the draft,\r\n// and any company facts Ayesha stated in her own emails (learning).\r\nconst base = $('Final decision').all();\r\nconst nowIso = new Date().toISOString();\r\nconst nums = t => (String(t || '').match(/\\d[\\d,.]*\\d|\\d/g) || []).map(n => n.replace(/[,]/g, '').replace(/\\.$/, ''));\r\n\r\nreturn $input.all().map((it, i) => {\r\n  const b = base[i].json;\r\n  // If Groq failed (e.g. rate limit) skip this conversation; it is retried on the next run.\r\n  if (b.ai_error || (it.json.error && b.draft_type !== 'none')) return { json: { row: null, draft: null, facts: [], old_draft_id: '', skipped: b.thread_id } };\r\n  const s = b.summary || {};\r\n  // Clean the writer's text, drop any sign-off it added, and add the fixed signature in code (no typos).\r\n  const raw = String(it.json.text || '').trim().replace(/^```\\w*\\n?/, '').replace(/```$/, '').trim()\r\n    .replace(/\\n\\s*(best regards|kind regards|regards|warm regards|sincerely|thanks and regards)\\b[\\s\\S]*$/i, '').trim();\r\n  const SIGN = 'Best regards,\\nAyesha Maqsood\\nBD Associate, Roshni Solar (Pvt.) Ltd.';\r\n  const body = raw && !/^skip\\.?$/i.test(raw) ? raw + '\\n\\n' + SIGN : raw;\r\n  // Plain text -> simple HTML: paragraphs, **bold**, \"- \" bullet lists.\r\n  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\r\n  const inline = t => esc(t).replace(/\\*\\*(.+?)\\*\\*/g, '<b>$1</b>').replace(/\\[([^\\]]+)\\]/g, '<span style=\"background:#fff3b0\">[$1]</span>');\r\n  const html = '<div style=\"font-family:Arial,sans-serif;font-size:14px;line-height:1.5\">' + body.split(/\\n\\s*\\n/).map(block => {\r\n    const lines = block.split('\\n').map(l => l.trim()).filter(Boolean);\r\n    if (lines.length && lines.every(l => /^[-*•]\\s+/.test(l))) return '<ul>' + lines.map(l => '<li>' + inline(l.replace(/^[-*•]\\s+/, '')) + '</li>').join('') + '</ul>';\r\n    const out = []; let ul = [];\r\n    for (const l of lines) {\r\n      if (/^[-*•]\\s+/.test(l)) { ul.push('<li>' + inline(l.replace(/^[-*•]\\s+/, '')) + '</li>'); continue; }\r\n      if (ul.length) { out.push('<ul>' + ul.join('') + '</ul>'); ul = []; }\r\n      out.push(inline(l));\r\n    }\r\n    if (ul.length) out.push('<ul>' + ul.join('') + '</ul>');\r\n    return '<p>' + out.join('<br>') + '</p>';\r\n  }).join('').replace(/<p><ul>/g, '<ul>').replace(/<\\/ul><\\/p>/g, '</ul>') + '</div>';\r\n  const needDraft = b.draft_type !== 'none' && !!body && !/^skip\\.?$/i.test(body) && !it.json.error && !!b.counterpart_email;\r\n\r\n  // REFLECTION on the draft: every number must come from the thread or the company facts.\r\n  let check = b.check_result;\r\n  if (needDraft) {\r\n    const allowed = new Set([...nums(b.transcript), ...nums(b.facts_text), ...nums(b.today)]);\r\n    // Also check number + unit together (e.g. \"10 years\" must exist in the thread/facts, not just \"10\").\r\n    const pairs = t => (String(t || '').toLowerCase().replace(/,/g, '').match(/\\d+(?:\\.\\d+)?\\s*(?:%|years?|months?|days?|hours?|kw|mw|percent)/g) || []).map(p => p.replace(/\\s+/g, '').replace('percent', '%').replace(/s$/, ''));\r\n    const okPairs = new Set([...pairs(b.transcript), ...pairs(b.facts_text)]);\r\n    const unverified = [...new Set([...nums(raw).filter(n => n.length >= 2 && !allowed.has(n)), ...pairs(raw).filter(p => !okPairs.has(p))])];\r\n    check += unverified.length ? ` | Draft check: unverified numbers ${unverified.join(', ')}` : ' | Draft check: OK';\r\n  }\r\n\r\n  // LEARNING: facts Ayesha herself wrote, kept only if the quote is really in one of HER messages.\r\n  const mine = b.transcript.split('\\n\\n---\\n\\n').filter(x => x.includes('FROM: AYESHA (me)')).join('\\n');\r\n  const facts = (Array.isArray(s.learned_facts) ? s.learned_facts : [])\r\n    .filter(f => f && f.fact && f.quote && quoteFound(f.quote, mine))\r\n    .map(f => ({ fact_id: 'L-' + String(f.topic || f.fact).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40),\r\n      topic: f.topic || 'Learned fact', keywords: String(f.topic || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\\s+/).join(', '),\r\n      fact: f.fact, source: `Learned from Ayesha's email: \"${f.quote}\" (${b.subject}, ${b.last_message_at.slice(0, 10)})`, updated_at: nowIso }));\r\n\r\n  const row = {\r\n    thread_id: b.thread_id, subject: b.subject, contact: [s.contact_name, s.contact_title].filter(Boolean).join(' | '), company: s.company || '',\r\n    contact_type: b.contact_type, stage: b.stage, next_owner: b.next_owner, next_action: s.next_action || '',\r\n    due_date: b.due_date, status: check.includes('unverified numbers') ? 'CHECK DRAFT: ' + b.status : b.status,\r\n    evidence: s.evidence || '', check_result: check,\r\n    draft: needDraft ? `Saved in Gmail Drafts (${b.draft_type})` : 'No draft',\r\n    notes: [s.notes, b.facts_used ? 'Facts used: ' + b.facts_used : ''].filter(Boolean).join(' | '),\r\n    last_exchange: s.last_exchange || '', messages: String(b.message_count),\r\n    last_message_at: b.last_message_at, last_message_id: b.last_message_id, updated_at: nowIso,\r\n  };\r\n  // To = the person the Analyst says the email is for (only if they are really on the thread),\r\n  // otherwise the last outside sender. CC = everyone else on the latest email (reply-all).\r\n  const onThread = (b.participant_emails || []);\r\n  const picked = String(s.reply_to || '').toLowerCase().match(/[^\\s<>,;]+@[^\\s<>,;]+/);\r\n  const to = picked && onThread.includes(picked[0]) ? picked[0] : b.counterpart_email;\r\n  const cc = (b.reply_all || []).filter(a => a !== to).join(', ');\r\n  return { json: { row, facts, old_draft_id: b.old_draft_id || '',\r\n    draft: needDraft ? { thread_id: b.thread_id, to, cc, subject: 'Re: ' + b.subject, body, html, draft_type: b.draft_type } : null } };\r\n});\r\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        416
+      ],
+      "id": "silsila-prepare-outputs",
+      "name": "Prepare outputs"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter(it => it.json.row).map(it => ({ json: it.json.row }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        416
+      ],
+      "id": "silsila-tracker-rows",
+      "name": "Tracker rows"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "silsila_tracker"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "thread_id",
+              "keyValue": "={{ $json.thread_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1792,
+        416
+      ],
+      "id": "silsila-update-tracker",
+      "name": "Update tracker",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Prepare outputs').all().filter(x => x.json.old_draft_id).map(x => ({ json: { draft_id: x.json.old_draft_id } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        416
+      ],
+      "id": "silsila-old-drafts-to-delete",
+      "name": "Old drafts to delete",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "operation": "delete",
+        "messageId": "={{ $json.draft_id }}"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2240,
+        416
+      ],
+      "id": "silsila-delete-old-draft",
+      "name": "Delete old draft",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Prepare outputs').all().filter(x => x.json.draft).map(x => ({ json: x.json.draft }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        416
+      ],
+      "id": "silsila-drafts-to-save",
+      "name": "Drafts to save"
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "ccList": "={{ $json.cc }}",
+          "threadId": "={{ $json.thread_id }}",
+          "sendTo": "={{ $json.to }}"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2688,
+        416
+      ],
+      "id": "silsila-save-gmail-draft",
+      "name": "Save Gmail draft",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const src = $('Drafts to save').all();\nreturn $input.all().map((it, i) => ({ json: { thread_id: src[i].json.thread_id, draft: it.json.id ? `Saved in Gmail Drafts (${src[i].json.draft_type}) #${it.json.id}` : 'Draft FAILED - see execution' } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        416
+      ],
+      "id": "silsila-remember-draft-ids",
+      "name": "Remember draft ids"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "silsila_tracker"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "thread_id",
+              "keyValue": "={{ $json.thread_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3136,
+        416
+      ],
+      "id": "silsila-save-draft-ids",
+      "name": "Save draft ids"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit"
+        },
+        "title": "Details",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        1008
+      ],
+      "id": "silsila-make-details-tab",
+      "name": "Make Details tab",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "clear",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "0"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        1008
+      ],
+      "id": "silsila-clear-tracker-tab",
+      "name": "Clear tracker tab",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "clear",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Details"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        1008
+      ],
+      "id": "silsila-clear-details-tab",
+      "name": "Clear details tab",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "silsila_tracker"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        1008
+      ],
+      "id": "silsila-read-full-tracker",
+      "name": "Read full tracker",
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Google Sheet view of the tracker. Priority is recalculated from TODAY on every click,\n// so an item becomes \"Overdue\" even if no new email arrives.\nconst VIEW = 'main';\nconst S = $('Settings').first().json;\nconst TZ = 'Asia/Karachi';\nconst now = new Date(Date.now() + Number(S.demo_days_offset || 0) * 86400000);\nconst today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(now);\nconst nudge = Number(S.nudge_after_days || 3);\nconst dayDiff = (a, b) => Math.round((new Date(a) - new Date(b)) / 86400000);\nconst short = d => d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short' }).format(new Date(d)) : '';\nconst stamp = iso => { const d = new Date(iso); return isNaN(d) ? '' : new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d); };\n\nfunction priority(r) {\n  const due = /^\\d{4}-\\d{2}-\\d{2}$/.test(r.due_date || '') ? r.due_date : '';\n  const left = due ? dayDiff(due, today) : null;\n  const quiet = r.last_message_at ? Math.floor((now - new Date(r.last_message_at)) / 86400000) : 0;\n  if (r.next_owner === 'nobody') return [9, '⚪ No action needed'];\n  if (r.next_owner === 'them') {\n    if ((due && left < 0) || quiet >= nudge) return [5, `🔵 Chase them (${due && left < 0 ? -left + ' days past promise' : quiet + ' days quiet'})`];\n    return [7, '🟢 Waiting on them'];\n  }\n  if (due && left < 0) return [0, `🔴 Overdue ${-left} day${left === -1 ? '' : 's'}`];\n  if (due && left === 0) return [1, '🔴 Due today'];\n  if (due && left <= 2) return [2, `🟠 Due in ${left} day${left === 1 ? '' : 's'}`];\n  if (!due) return [3, quiet >= nudge ? `🟠 Reply needed (${quiet} days)` : '🟠 Reply needed'];\n  return [4, `🟡 Due ${short(due)}`];\n}\nfunction draftLabel(r) {\n  const d = String(r.draft || ''), c = String(r.check_result || '');\n  if (!d.startsWith('Saved')) return '—';\n  if (c.includes('unverified numbers')) return '⚠️ Ready - check numbers';\n  if (c.startsWith('Needs')) return '⚠️ Ready - check summary';\n  return '✅ Ready in Gmail';\n}\nconst rows = $input.all().map(x => x.json).filter(r => r && r.thread_id)\n  .map(r => ({ r, p: priority(r) }))\n  .sort((a, b) => a.p[0] - b.p[0] || String(a.r.due_date || '9').localeCompare(String(b.r.due_date || '9')));\n\nreturn rows.map(({ r, p }) => {\n  const [name, title] = String(r.contact || '').split(' | ');\n  if (VIEW === 'main') return { json: {\n    'Priority': p[1], 'Contact': name || '', 'Designation': title || '', 'Company': r.company || '',\n    'Subject': r.subject || '', 'Who acts next': r.next_owner === 'me' ? 'Ayesha' : r.next_owner === 'them' ? (name || 'Them') : '—',\n    'Next action': r.next_action || '', 'Due': short(r.due_date), 'Draft': draftLabel(r),\n  } };\n  return { json: {\n    'Subject': r.subject || '', 'Contact': name || '', 'Type': r.contact_type || '', 'Stage': r.stage || '',\n    'Last exchange': r.last_exchange || '', 'Proof (exact quote)': r.evidence || '', 'AI check': r.check_result || '',\n    'Notes': r.notes || '', 'Emails': r.messages || '', 'Last email': stamp(r.last_message_at), 'Thread ID': r.thread_id,\n  } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        896
+      ],
+      "id": "silsila-tracker-view",
+      "name": "Tracker view"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        896
+      ],
+      "id": "silsila-write-tracker-tab",
+      "name": "Write tracker tab",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Google Sheet view of the tracker. Priority is recalculated from TODAY on every click,\n// so an item becomes \"Overdue\" even if no new email arrives.\nconst VIEW = 'details';\nconst S = $('Settings').first().json;\nconst TZ = 'Asia/Karachi';\nconst now = new Date(Date.now() + Number(S.demo_days_offset || 0) * 86400000);\nconst today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(now);\nconst nudge = Number(S.nudge_after_days || 3);\nconst dayDiff = (a, b) => Math.round((new Date(a) - new Date(b)) / 86400000);\nconst short = d => d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short' }).format(new Date(d)) : '';\nconst stamp = iso => { const d = new Date(iso); return isNaN(d) ? '' : new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d); };\n\nfunction priority(r) {\n  const due = /^\\d{4}-\\d{2}-\\d{2}$/.test(r.due_date || '') ? r.due_date : '';\n  const left = due ? dayDiff(due, today) : null;\n  const quiet = r.last_message_at ? Math.floor((now - new Date(r.last_message_at)) / 86400000) : 0;\n  if (r.next_owner === 'nobody') return [9, '⚪ No action needed'];\n  if (r.next_owner === 'them') {\n    if ((due && left < 0) || quiet >= nudge) return [5, `🔵 Chase them (${due && left < 0 ? -left + ' days past promise' : quiet + ' days quiet'})`];\n    return [7, '🟢 Waiting on them'];\n  }\n  if (due && left < 0) return [0, `🔴 Overdue ${-left} day${left === -1 ? '' : 's'}`];\n  if (due && left === 0) return [1, '🔴 Due today'];\n  if (due && left <= 2) return [2, `🟠 Due in ${left} day${left === 1 ? '' : 's'}`];\n  if (!due) return [3, quiet >= nudge ? `🟠 Reply needed (${quiet} days)` : '🟠 Reply needed'];\n  return [4, `🟡 Due ${short(due)}`];\n}\nfunction draftLabel(r) {\n  const d = String(r.draft || ''), c = String(r.check_result || '');\n  if (!d.startsWith('Saved')) return '—';\n  if (c.includes('unverified numbers')) return '⚠️ Ready - check numbers';\n  if (c.startsWith('Needs')) return '⚠️ Ready - check summary';\n  return '✅ Ready in Gmail';\n}\nconst rows = $input.all().map(x => x.json).filter(r => r && r.thread_id)\n  .map(r => ({ r, p: priority(r) }))\n  .sort((a, b) => a.p[0] - b.p[0] || String(a.r.due_date || '9').localeCompare(String(b.r.due_date || '9')));\n\nreturn rows.map(({ r, p }) => {\n  const [name, title] = String(r.contact || '').split(' | ');\n  if (VIEW === 'main') return { json: {\n    'Priority': p[1], 'Contact': name || '', 'Designation': title || '', 'Company': r.company || '',\n    'Subject': r.subject || '', 'Who acts next': r.next_owner === 'me' ? 'Ayesha' : r.next_owner === 'them' ? (name || 'Them') : '—',\n    'Next action': r.next_action || '', 'Due': short(r.due_date), 'Draft': draftLabel(r),\n  } };\n  return { json: {\n    'Subject': r.subject || '', 'Contact': name || '', 'Type': r.contact_type || '', 'Stage': r.stage || '',\n    'Last exchange': r.last_exchange || '', 'Proof (exact quote)': r.evidence || '', 'AI check': r.check_result || '',\n    'Notes': r.notes || '', 'Emails': r.messages || '', 'Last email': stamp(r.last_message_at), 'Thread ID': r.thread_id,\n  } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        1104
+      ],
+      "id": "silsila-details-view",
+      "name": "Details view"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Details"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        1104
+      ],
+      "id": "silsila-write-details-tab",
+      "name": "Write details tab",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().flatMap(it => (it.json.facts || []).map(f => ({ json: f })));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        640
+      ],
+      "id": "silsila-learned-facts",
+      "name": "Learned facts"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "company_facts"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "fact_id",
+              "keyValue": "={{ $json.fact_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1792,
+        640
+      ],
+      "id": "silsila-save-learned-facts",
+      "name": "Save learned facts"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        240
+      ],
+      "id": "silsila-groq-fast-classifier-",
+      "name": "Groq - fast (classifier)"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        2176,
+        240
+      ],
+      "id": "silsila-groq-smart-analyst-",
+      "name": "Groq - smart (analyst)"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {
+          "temperature": 0.5
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        3008,
+        240
+      ],
+      "id": "silsila-groq-writer",
+      "name": "Groq - writer"
+    },
+    {
+      "parameters": {
+        "content": "## ① Start + read inbox\nButton / manual run → settings → load tracker, tone guide, facts → read Gmail → group into threads (only new or overdue ones go on).",
+        "height": 520,
+        "width": 1560,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -192
+      ],
+      "id": "silsila-section-1",
+      "name": "Section 1"
+    },
+    {
+      "parameters": {
+        "content": "## ② Understand (AI)\nAgent 1 classifies contact type + stage. Agent 2 works out who owes what, by when, with proof quotes.",
+        "height": 640,
+        "width": 800,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1504,
+        -192
+      ],
+      "id": "silsila-section-2",
+      "name": "Section 2"
+    },
+    {
+      "parameters": {
+        "content": "## ③ Fact-check (reflection)\nCheck every quote is really in the email. If not, Agent 2 tries once more. Then decide status and pick the 5 best company facts.",
+        "height": 640,
+        "width": 640,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2304,
+        -192
+      ],
+      "id": "silsila-section-3",
+      "name": "Section 3"
+    },
+    {
+      "parameters": {
+        "content": "## ④ Write draft (AI)\nAgent 3 writes the reply or nudge in company tone, using only thread facts + company facts. Blanks [ ] for anything unknown.",
+        "height": 640,
+        "width": 300,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2944,
+        -192
+      ],
+      "id": "silsila-section-4",
+      "name": "Section 4"
+    },
+    {
+      "parameters": {
+        "content": "## ⑤ Save\nCheck numbers in the draft → update tracker → replace old draft → save new Gmail draft (never sent) → learn facts Ayesha stated.",
+        "height": 520,
+        "width": 1920,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1296,
+        320
+      ],
+      "id": "silsila-section-5",
+      "name": "Section 5"
+    },
+    {
+      "parameters": {
+        "content": "## ⑥ Refresh Google Sheet\nRuns on every click, last. Recalculates priority from today’s date, so overdue items are always current.",
+        "height": 420,
+        "width": 1300,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        848
+      ],
+      "id": "silsila-section-6",
+      "name": "Section 6"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update now button": {
+      "main": [
+        [
+          {
+            "node": "Go to Gmail Drafts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load tracker",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Make Details tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load tracker": {
+      "main": [
+        [
+          {
+            "node": "Load tone guide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load tone guide": {
+      "main": [
+        [
+          {
+            "node": "Load company facts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load company facts": {
+      "main": [
+        [
+          {
+            "node": "Read Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Gmail": {
+      "main": [
+        [
+          {
+            "node": "Build conversations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build conversations": {
+      "main": [
+        [
+          {
+            "node": "Agent 1 - Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent 1 - Classifier": {
+      "main": [
+        [
+          {
+            "node": "Read classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read classification": {
+      "main": [
+        [
+          {
+            "node": "Agent 2 - Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent 2 - Analyst": {
+      "main": [
+        [
+          {
+            "node": "Checker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Checker": {
+      "main": [
+        [
+          {
+            "node": "Agent 2 - Analyst retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent 2 - Analyst retry": {
+      "main": [
+        [
+          {
+            "node": "Final decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final decision": {
+      "main": [
+        [
+          {
+            "node": "Agent 3 - Writer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent 3 - Writer": {
+      "main": [
+        [
+          {
+            "node": "Prepare outputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare outputs": {
+      "main": [
+        [
+          {
+            "node": "Tracker rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Learned facts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Learned facts": {
+      "main": [
+        [
+          {
+            "node": "Save learned facts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tracker rows": {
+      "main": [
+        [
+          {
+            "node": "Update tracker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update tracker": {
+      "main": [
+        [
+          {
+            "node": "Old drafts to delete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Old drafts to delete": {
+      "main": [
+        [
+          {
+            "node": "Delete old draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete old draft": {
+      "main": [
+        [
+          {
+            "node": "Drafts to save",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drafts to save": {
+      "main": [
+        [
+          {
+            "node": "Save Gmail draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Gmail draft": {
+      "main": [
+        [
+          {
+            "node": "Remember draft ids",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remember draft ids": {
+      "main": [
+        [
+          {
+            "node": "Save draft ids",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make Details tab": {
+      "main": [
+        [
+          {
+            "node": "Clear tracker tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear tracker tab": {
+      "main": [
+        [
+          {
+            "node": "Clear details tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear details tab": {
+      "main": [
+        [
+          {
+            "node": "Read full tracker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read full tracker": {
+      "main": [
+        [
+          {
+            "node": "Tracker view",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Details view",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tracker view": {
+      "main": [
+        [
+          {
+            "node": "Write tracker tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Details view": {
+      "main": [
+        [
+          {
+            "node": "Write details tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq - fast (classifier)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent 1 - Classifier",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq - smart (analyst)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent 2 - Analyst",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Agent 2 - Analyst retry",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq - writer": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent 3 - Writer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Asia/Karachi"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

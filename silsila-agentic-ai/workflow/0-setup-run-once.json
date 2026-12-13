@@ -1,0 +1,356 @@
+{
+  "name": "Silsila - 0 Setup (run once)",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "silsila-run-setup-once",
+      "name": "Run setup once"
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "silsila_tracker",
+        "columns": {
+          "column": [
+            {
+              "name": "thread_id"
+            },
+            {
+              "name": "subject"
+            },
+            {
+              "name": "contact"
+            },
+            {
+              "name": "company"
+            },
+            {
+              "name": "contact_type"
+            },
+            {
+              "name": "stage"
+            },
+            {
+              "name": "next_owner"
+            },
+            {
+              "name": "next_action"
+            },
+            {
+              "name": "due_date"
+            },
+            {
+              "name": "status"
+            },
+            {
+              "name": "evidence"
+            },
+            {
+              "name": "check_result"
+            },
+            {
+              "name": "draft"
+            },
+            {
+              "name": "notes"
+            },
+            {
+              "name": "last_exchange"
+            },
+            {
+              "name": "messages"
+            },
+            {
+              "name": "last_message_at"
+            },
+            {
+              "name": "last_message_id"
+            },
+            {
+              "name": "updated_at"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "silsila-create-tracker-table",
+      "name": "Create tracker table",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "tone_guide",
+        "columns": {
+          "column": [
+            {
+              "name": "example_id"
+            },
+            {
+              "name": "stage"
+            },
+            {
+              "name": "draft_type"
+            },
+            {
+              "name": "example"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "silsila-create-tone-guide-table",
+      "name": "Create tone guide table",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Roshni Solar tone guide: one approved example email per stage and type.\nconst rows = [\n  { example_id: 'cold-nudge', stage: 'first contact', draft_type: 'nudge', example:\n`Dear Mr. Kamran,\n\nI hope you are well. I wanted to follow up on my email from last week about reducing daytime electricity costs at your branches. If a short 15-minute call is easier, I am happy to work around your schedule. And if someone else in your team handles energy matters, I would be grateful if you could point me to them.\n\nBest regards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n  { example_id: 'first-reply', stage: 'first contact', draft_type: 'reply', example:\n`Dear Usman Sb.,\n\nThank you for reaching out to Roshni Solar. We would be glad to support your campuses. To size the systems accurately, could you please share the sanctioned load and the last 12 months' electricity bills? Once received, we will share an indicative quotation within five working days.\n\nBest regards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n  { example_id: 'meeting-nudge', stage: 'meeting set', draft_type: 'nudge', example:\n`Dear Usman Sb.,\n\nI hope all is well. Just checking in on a new date for the site visit. Our team is flexible next week, any day after 11 am works for us. Please let me know what suits the principal and I will confirm right away.\n\nBest regards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n  { example_id: 'meeting-reply', stage: 'meeting set', draft_type: 'reply', example:\n`Dear Dr. Imran,\n\nThank you for your time on Wednesday. As promised, please find attached [document]. To answer your team's question: [short answer]. As next steps, we will [our action] by [date], and you will [their action]. Please let me know if anything needs clarification.\n\nBest regards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n  { example_id: 'proposal-nudge', stage: 'proposal sent', draft_type: 'nudge', example:\n`Dear Sana,\n\nI hope the proposal has been helpful. I wanted to check whether your team had a chance to review it before the board meeting, and whether any points need more detail, for example the payback period or financing options. Happy to join a short call.\n\nBest regards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n  { example_id: 'negotiating-reply', stage: 'negotiating', draft_type: 'reply', example:\n`Dear Dr. Imran,\n\nThank you for your patience. After discussing with our management, we can offer [revised terms]. This offer is valid until [date]. I have attached the revised proposal and would be happy to walk your team through it on a short call.\n\nBest regards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n  { example_id: 'negotiating-nudge', stage: 'negotiating', draft_type: 'nudge', example:\n`Dear Kevin,\n\nThank you again for the quotation. We are finalising internally and will revert shortly. Could you please confirm whether the price can be held for one more week, until [date]?\n\nBest regards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n  { example_id: 'internal-reply', stage: 'internal', draft_type: 'reply', example:\n`Hi Adeel,\n\nQuick update:\n1. [item] - done.\n2. [item] - will share by [day].\nLet me know if you need anything else before the review.\n\nBest regards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n  { example_id: 'government-reply', stage: 'government', draft_type: 'reply', example:\n`Dear Faraz Sb.,\n\nThank you for your kind response. As advised, please find attached the formal letter on company letterhead addressed to the Secretary Energy. I will share the calendar invite with the meeting link shortly. We look forward to meeting your team.\n\nRegards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n  { example_id: 'government-nudge', stage: 'government', draft_type: 'nudge', example:\n`Dear Faraz Sb.,\n\nI hope you are well. With reference to my earlier email, I would be grateful if you could kindly confirm [pending item] at your convenience.\n\nRegards,\nAyesha Maqsood\nBD Associate, Roshni Solar (Pvt.) Ltd.` },\n];\nreturn rows.map(r => ({ json: r }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "silsila-tone-guide-examples",
+      "name": "Tone guide examples",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "tone_guide"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "example_id",
+              "keyValue": "={{ $json.example_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        0
+      ],
+      "id": "silsila-save-examples",
+      "name": "Save examples"
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "company_facts",
+        "columns": {
+          "column": [
+            {
+              "name": "fact_id"
+            },
+            {
+              "name": "topic"
+            },
+            {
+              "name": "keywords"
+            },
+            {
+              "name": "fact"
+            },
+            {
+              "name": "source"
+            },
+            {
+              "name": "updated_at"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "silsila-create-company-facts-table",
+      "name": "Create company facts table",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Roshni Solar company facts (synthetic, written by Group 04). The Writer may only use these + the thread.\nconst rows = [\n  { fact_id: 'F01', topic: 'Net-metering documents', keywords: 'net metering, net-metering, fesco, lesco, k-electric, disco, documents, checklist, application',\n    fact: 'Net-metering application documents: (1) DISCO application form, (2) CNIC of the applicant or authorised signatory, (3) latest electricity bill, (4) SECP registration certificate for companies, (5) single-line diagram and system specification prepared by Roshni Solar. Roshni Solar prepares the technical documents and submits on the client\\'s behalf. Approval usually takes 30 to 60 days.' },\n  { fact_id: 'F02', topic: 'Price - on-grid commercial system', keywords: 'price, pricing, quotation, quote, cost, per kw, on-grid, rooftop, budget',\n    fact: 'Indicative price for an on-grid commercial rooftop system: PKR 145,000 to 165,000 per kW installed, depending on roof type and size. Final price is given in the proposal after the site survey.' },\n  { fact_id: 'F03', topic: 'Price - hybrid system with batteries', keywords: 'battery, batteries, hybrid, backup, storage, load shedding, price',\n    fact: 'Indicative price for a hybrid system with lithium batteries: PKR 210,000 to 260,000 per kW, depending on backup hours required.' },\n  { fact_id: 'F04', topic: 'Payback period', keywords: 'payback, roi, savings, return, tariff, per unit',\n    fact: 'Typical payback is 2.5 to 3.5 years for factories paying Rs 60 to 70 per unit, and 3.5 to 4.5 years for schools and offices. Exact payback is calculated in each proposal from 12 months of bills.' },\n  { fact_id: 'F05', topic: 'Warranty', keywords: 'warranty, guarantee, after-sales, maintenance, panels, inverter',\n    fact: 'Warranty: panels 12 years product and 30 years performance; inverters 5 years; Roshni Solar workmanship 2 years with one free maintenance visit per year.' },\n  { fact_id: 'F06', topic: 'Site survey', keywords: 'site survey, survey, site visit, visit, roof, engineers, gate pass',\n    fact: 'Site surveys are free. Two engineers visit within 5 working days of confirmation and need gate passes. A survey takes 2 to 3 hours.' },\n  { fact_id: 'F07', topic: 'Proposal turnaround', keywords: 'proposal, quotation, turnaround, timeline, bills, sizing',\n    fact: 'Roshni Solar shares a proposal within 5 working days after the site survey and receipt of 12 months of electricity bills.' },\n  { fact_id: 'F08', topic: 'Payment terms', keywords: 'payment, terms, instalments, installments, advance, cheque, financing',\n    fact: 'Standard payment terms: 50% advance, 40% on delivery of equipment, 10% after commissioning. Instalments of up to 6 months are possible only with post-dated cheques and Head of BD approval.' },\n  { fact_id: 'F09', topic: 'Discount authority', keywords: 'discount, price reduction, revise price, cheaper, negotiate',\n    fact: 'A BD Associate cannot offer a discount. The Head of BD can approve up to 5%. Anything above 5% needs CEO approval.' },\n  { fact_id: 'F10', topic: 'Hospital critical-load backup', keywords: 'hospital, icu, operation theatre, ot, critical load, biomedical, backup hours',\n    fact: 'For hospitals, batteries are sized for critical loads such as ICU and operation theatres, typically 2 to 4 hours of backup. The hospital\\'s biomedical team must share a list of critical loads before sizing.' },\n  { fact_id: 'F11', topic: 'Tender and EOI documents', keywords: 'tender, eoi, expression of interest, pec, ntn, audited accounts, joint venture, government',\n    fact: 'For tenders Roshni Solar can provide PEC registration, NTN and sales tax certificates, audited accounts for 2023 to 2025 (from Finance), and experience letters from past clients.' },\n  { fact_id: 'F12', topic: 'Company profile', keywords: 'company profile, about, experience, references, installations, case study',\n    fact: 'Roshni Solar (Pvt.) Ltd. was founded in 2019 in Karachi, has about 60 staff, and has completed 120+ commercial installations totalling 28 MW. Client references are shared only with the reference client\\'s consent.' },\n];\nconst now = new Date().toISOString();\nreturn rows.map(r => ({ json: { ...r, source: 'Roshni Solar facts sheet (synthetic)', updated_at: now } }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "silsila-company-facts",
+      "name": "Company facts",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "company_facts"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "fact_id",
+              "keyValue": "={{ $json.fact_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1568,
+        0
+      ],
+      "id": "silsila-save-company-facts",
+      "name": "Save company facts"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Run setup once": {
+      "main": [
+        [
+          {
+            "node": "Create tracker table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create tracker table": {
+      "main": [
+        [
+          {
+            "node": "Create tone guide table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create tone guide table": {
+      "main": [
+        [
+          {
+            "node": "Tone guide examples",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tone guide examples": {
+      "main": [
+        [
+          {
+            "node": "Save examples",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save examples": {
+      "main": [
+        [
+          {
+            "node": "Create company facts table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create company facts table": {
+      "main": [
+        [
+          {
+            "node": "Company facts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company facts": {
+      "main": [
+        [
+          {
+            "node": "Save company facts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Asia/Karachi"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
